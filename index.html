@@ -539,6 +539,9 @@ canvas { max-width: 100%; }
 
         <span class="nav-icon">🛒</span> Keinginan & Kebutuhan
       </div>
+      <div class="nav-item" data-page="riwayat" onclick="goPage('riwayat',this)">
+        <span class="nav-icon">🕰️</span> Riwayat
+      </div>
     </nav>
   </div>
 
@@ -851,6 +854,45 @@ canvas { max-width: 100%; }
       </div>
     </div>
 
+    <!-- RIWAYAT -->
+    <div id="page-riwayat" class="page">
+      <div class="page-header">
+        <div class="page-title">🕰️ Riwayat</div>
+        <div class="page-desc">Lihat kembali catatanmu di hari, bulan, atau tahun yang sudah lewat</div>
+      </div>
+      <div class="quote-banner" data-quote="riwayat">
+        <svg class="quote-flower" width="30" height="30"><use href="#v-flower-a"></use></svg>
+        <p class="quote-text" data-quote-text></p>
+      </div>
+
+      <div class="tabs" style="margin-bottom:1rem">
+        <button class="tab active" id="riwayat-tab-day" onclick="setRiwayatMode('day')">Per Hari</button>
+        <button class="tab" id="riwayat-tab-month" onclick="setRiwayatMode('month')">Per Bulan</button>
+        <button class="tab" id="riwayat-tab-year" onclick="setRiwayatMode('year')">Per Tahun</button>
+      </div>
+
+      <div class="card" style="margin-bottom:1.25rem">
+        <div id="riwayat-controls-day" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+          <input type="date" id="riwayat-date-input" onchange="renderRiwayat()">
+          <button class="btn btn-secondary btn-sm" onclick="riwayatJumpDay(-1)">◀ Kemarin</button>
+          <button class="btn btn-secondary btn-sm" onclick="riwayatSetToday()">Hari Ini</button>
+          <button class="btn btn-secondary btn-sm" onclick="riwayatJumpDay(1)">Besok ▶</button>
+        </div>
+        <div id="riwayat-controls-month" style="display:none;gap:10px;flex-wrap:wrap;align-items:center">
+          <select id="riwayat-month-sel" onchange="renderRiwayat()"></select>
+          <select id="riwayat-month-year-sel" onchange="renderRiwayat()"></select>
+          <button class="btn btn-secondary btn-sm" onclick="riwayatJumpMonth(-1)">◀ Bulan Lalu</button>
+          <button class="btn btn-secondary btn-sm" onclick="riwayatSetThisMonth()">Bulan Ini</button>
+        </div>
+        <div id="riwayat-controls-year" style="display:none;gap:10px;flex-wrap:wrap;align-items:center">
+          <select id="riwayat-year-sel" onchange="renderRiwayat()"></select>
+          <button class="btn btn-secondary btn-sm" onclick="riwayatJumpYear(-1)">◀ Tahun Lalu</button>
+          <button class="btn btn-secondary btn-sm" onclick="riwayatSetThisYear()">Tahun Ini</button>
+        </div>
+      </div>
+
+      <div id="riwayat-content"></div>
+    </div>
 
   </main>
 </div>
@@ -864,6 +906,32 @@ canvas { max-width: 100%; }
 // ====== DATA & STATE ======
 // Planner ini khusus untuk Ami — tidak ada login/password lagi.
 const currentUser = 'ami';
+
+// ====== IMAGE COMPRESSION (agar ukuran kecil tapi kualitas tetap bagus) ======
+function compressImage(file, maxDim = 1280, quality = 0.75) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = e => {
+      const img = new Image();
+      img.onload = () => {
+        let w = img.width, h = img.height;
+        if (w > maxDim || h > maxDim) {
+          if (w >= h) { h = Math.round(h * maxDim / w); w = maxDim; }
+          else { w = Math.round(w * maxDim / h); h = maxDim; }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = w; canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(canvas.toDataURL('image/jpeg', quality));
+      };
+      img.onerror = () => reject(new Error('Gagal membaca gambar.'));
+      img.src = e.target.result;
+    };
+    reader.onerror = () => reject(new Error('Gagal membaca file.'));
+    reader.readAsDataURL(file);
+  });
+}
 let currentHabitMonth = new Date().getMonth();
 let currentHabitYear = new Date().getFullYear();
 let selectedMoodValue = null;
@@ -899,7 +967,12 @@ function save(k, v) {
   dataCache[k] = v;
   plannerDocRef.set({ [k]: v }, { merge: true }).catch(err => {
     console.error('Gagal menyimpan ke server:', err);
-    alert('Gagal menyimpan data ke server. Periksa koneksi internet Ami.');
+    const isTooBig = err && (err.code === 'invalid-argument' || /longer than|exceeds|too large|maximum size/i.test(err.message||''));
+    if (isTooBig) {
+      alert('Data gagal disimpan karena total ukuran penyimpanan sudah penuh (biasanya karena terlalu banyak foto). Coba hapus beberapa foto lama, atau upload foto baru dengan ukuran lebih kecil.');
+    } else {
+      alert('Gagal menyimpan data ke server. Periksa koneksi internet Ami.');
+    }
   });
 }
 
@@ -942,7 +1015,8 @@ const PAGE_TITLES = {
   dashboard: 'Dashboard', habit: 'Jadwal Harian', monthly: 'Rencana Bulanan',
   yearly: 'Rencana Tahunan', todo: 'To Do List', diary: 'Diary',
   gallery: 'Gallery Foto', weight: 'Berat Badan', money: 'Money Tracker',
-  mood: 'Mood Tracker', books: 'Tracker Buku', wishlist: 'Keinginan & Kebutuhan'
+  mood: 'Mood Tracker', books: 'Tracker Buku', wishlist: 'Keinginan & Kebutuhan',
+  riwayat: 'Riwayat'
 };
 const SECTION_QUOTES = {
   habit: [
@@ -1000,6 +1074,11 @@ const SECTION_QUOTES = {
     'Bedakan ingin dan butuh, hati jadi lebih tenang. 🪷',
     'Menabung untuk sesuatu yang berarti itu bentuk sayang pada diri sendiri.',
     'Boleh berharap, asal tetap bijak memilih.'
+  ],
+  riwayat: [
+    'Melihat ke belakang sesekali, supaya sadar sudah sejauh apa melangkah. 🕰️',
+    'Setiap hari yang sudah lewat tetap punya cerita yang layak dikenang.',
+    'Jejakmu di masa lalu adalah bukti kamu terus mencoba.'
   ]
 };
 function renderPageQuote(p) {
@@ -1034,6 +1113,7 @@ function goPage(p, el) {
   if (p === 'mood') renderMood();
   if (p === 'books') renderBooks();
   if (p === 'wishlist') renderWishlist();
+  if (p === 'riwayat') { initRiwayatControls(); renderRiwayat(); }
   if (p === 'dashboard') renderDashboard();
 }
 function goBack() {
@@ -1566,14 +1646,14 @@ function openDiaryModal(id) {
 function previewDiaryPhoto(input) {
   const file = input.files[0];
   if (!file) return;
-  const reader = new FileReader();
-  reader.onload = e => {
-    const preview = document.getElementById('dy-photo-preview');
-    preview.src = e.target.result;
+  const preview = document.getElementById('dy-photo-preview');
+  preview.style.opacity = '0.5';
+  compressImage(file, 1280, 0.72).then(dataUrl => {
+    preview.src = dataUrl;
     preview.style.display = 'block';
-    document.getElementById('dy-photo-data').value = e.target.result;
-  };
-  reader.readAsDataURL(file);
+    preview.style.opacity = '1';
+    document.getElementById('dy-photo-data').value = dataUrl;
+  }).catch(err => { alert('Gagal memproses foto: ' + err.message); preview.style.opacity = '1'; });
 }
 function editDiary(id) { openDiaryModal(id); }
 function saveDiary(id) {
@@ -1632,17 +1712,16 @@ function openGalleryUploadModal() {
 function previewGalPhoto(input) {
   const file = input.files[0];
   if (!file) return;
-  document.getElementById('gal-file-label').textContent = file.name;
-  const reader = new FileReader();
-  reader.onload = e => {
+  document.getElementById('gal-file-label').textContent = 'Memproses ' + file.name + '...';
+  compressImage(file, 1280, 0.75).then(dataUrl => {
+    document.getElementById('gal-file-label').textContent = file.name;
     const p = document.getElementById('gal-preview');
-    p.src = e.target.result; p.style.display='block';
-    document.getElementById('gal-photo-data').value = e.target.result;
+    p.src = dataUrl; p.style.display = 'block';
+    document.getElementById('gal-photo-data').value = dataUrl;
     if (!document.getElementById('gal-caption').value) {
       document.getElementById('gal-caption').value = file.name.replace(/\.[^.]+$/,'');
     }
-  };
-  reader.readAsDataURL(file);
+  }).catch(err => { alert('Gagal memproses foto: ' + err.message); document.getElementById('gal-file-label').textContent = '📷 Klik untuk pilih foto...'; });
 }
 function saveGalleryPhoto() {
   const src = document.getElementById('gal-photo-data').value;
@@ -1715,14 +1794,13 @@ let pendingWeightPhoto = '';
 function previewWeightPhoto(input) {
   const file = input.files[0];
   if (!file) return;
-  const reader = new FileReader();
-  reader.onload = e => {
-    pendingWeightPhoto = e.target.result;
+  document.getElementById('weight-photo-preview-label').textContent = 'Memproses...';
+  compressImage(file, 1000, 0.7).then(dataUrl => {
+    pendingWeightPhoto = dataUrl;
     document.getElementById('weight-photo-preview-label').textContent = '✅ ' + file.name;
     const p = document.getElementById('weight-photo-preview');
-    p.src = e.target.result; p.style.display = 'block';
-  };
-  reader.readAsDataURL(file);
+    p.src = dataUrl; p.style.display = 'block';
+  }).catch(err => { alert('Gagal memproses foto: ' + err.message); document.getElementById('weight-photo-preview-label').textContent = ''; });
 }
 function renderWeight() {
   const weights = load('weights').sort((a,b) => new Date(a.date)-new Date(b.date));
@@ -2190,6 +2268,305 @@ function drawBarChart(ctx, labels, data, color) {
     ctx.fillText(shortLabel, x+bw/2, H-4);
     if (v > 0) { ctx.fillStyle = '#2a2420'; ctx.fillText('Rp'+(v/1000).toFixed(0)+'K', x+bw/2, y-2); }
   });
+}
+
+// ====== RIWAYAT (HISTORY) ======
+let riwayatMode = 'day';
+function setRiwayatMode(mode) {
+  riwayatMode = mode;
+  ['day','month','year'].forEach(m => {
+    document.getElementById('riwayat-tab-' + m).classList.toggle('active', m === mode);
+    document.getElementById('riwayat-controls-' + m).style.display = (m === mode) ? 'flex' : 'none';
+  });
+  renderRiwayat();
+}
+function initRiwayatControls() {
+  const dateInput = document.getElementById('riwayat-date-input');
+  if (dateInput && !dateInput.value) {
+    const y = new Date(); y.setDate(y.getDate() - 1);
+    dateInput.value = y.toISOString().split('T')[0];
+  }
+  const monthSel = document.getElementById('riwayat-month-sel');
+  if (monthSel && !monthSel.options.length) {
+    monthSel.innerHTML = MONTH_NAMES.map((m,i) => `<option value="${i}">${m}</option>`).join('');
+    const lastMonthDate = new Date(); lastMonthDate.setMonth(lastMonthDate.getMonth() - 1);
+    monthSel.value = lastMonthDate.getMonth();
+  }
+  const monthYearSel = document.getElementById('riwayat-month-year-sel');
+  if (monthYearSel && !monthYearSel.options.length) {
+    const curY = new Date().getFullYear();
+    const years = []; for (let y = curY - 5; y <= curY + 1; y++) years.push(y);
+    monthYearSel.innerHTML = years.map(y => `<option value="${y}">${y}</option>`).join('');
+    const lastMonthDate = new Date(); lastMonthDate.setMonth(lastMonthDate.getMonth() - 1);
+    monthYearSel.value = lastMonthDate.getFullYear();
+  }
+  const yearSel = document.getElementById('riwayat-year-sel');
+  if (yearSel && !yearSel.options.length) {
+    const curY = new Date().getFullYear();
+    const years = []; for (let y = curY - 5; y <= curY + 1; y++) years.push(y);
+    yearSel.innerHTML = years.map(y => `<option value="${y}">${y}</option>`).join('');
+    yearSel.value = curY - 1;
+  }
+}
+function riwayatJumpDay(delta) {
+  const input = document.getElementById('riwayat-date-input');
+  const d = new Date(input.value + 'T00:00');
+  d.setDate(d.getDate() + delta);
+  input.value = d.toISOString().split('T')[0];
+  renderRiwayat();
+}
+function riwayatSetToday() {
+  document.getElementById('riwayat-date-input').value = new Date().toISOString().split('T')[0];
+  renderRiwayat();
+}
+function riwayatJumpMonth(delta) {
+  const monthSel = document.getElementById('riwayat-month-sel');
+  const yearSel = document.getElementById('riwayat-month-year-sel');
+  let m = parseInt(monthSel.value) + delta;
+  let y = parseInt(yearSel.value);
+  if (m < 0) { m = 11; y -= 1; } else if (m > 11) { m = 0; y += 1; }
+  monthSel.value = m; yearSel.value = y;
+  renderRiwayat();
+}
+function riwayatSetThisMonth() {
+  const now = new Date();
+  document.getElementById('riwayat-month-sel').value = now.getMonth();
+  document.getElementById('riwayat-month-year-sel').value = now.getFullYear();
+  renderRiwayat();
+}
+function riwayatJumpYear(delta) {
+  const yearSel = document.getElementById('riwayat-year-sel');
+  yearSel.value = parseInt(yearSel.value) + delta;
+  renderRiwayat();
+}
+function riwayatSetThisYear() {
+  document.getElementById('riwayat-year-sel').value = new Date().getFullYear();
+  renderRiwayat();
+}
+function riwayatEmptyRow(label) {
+  return `<div style="padding:0.6rem 0;color:var(--text3);font-size:0.85rem">${label}</div>`;
+}
+function renderRiwayat() {
+  if (riwayatMode === 'day') renderRiwayatDay();
+  else if (riwayatMode === 'month') renderRiwayatMonth();
+  else renderRiwayatYear();
+}
+function renderRiwayatDay() {
+  const dateStr = document.getElementById('riwayat-date-input').value;
+  const content = document.getElementById('riwayat-content');
+  if (!dateStr) { content.innerHTML = riwayatEmptyRow('Pilih tanggal dulu.'); return; }
+  const dateObj = new Date(dateStr + 'T00:00');
+  const dateLabel = dateObj.toLocaleDateString('id-ID', {weekday:'long', year:'numeric', month:'long', day:'numeric'});
+
+  const moods = load('moods');
+  const mood = moods.find(m => m.date === dateStr);
+
+  const diaries = load('diaries');
+  const diary = diaries.find(d => d.date === dateStr);
+
+  const weights = load('weights');
+  const weight = weights.find(w => w.date === dateStr);
+
+  const money = load('money').filter(m => m.date === dateStr);
+  const income = money.filter(m=>m.type==='in').reduce((s,m)=>s+m.amount,0);
+  const expense = money.filter(m=>m.type==='out').reduce((s,m)=>s+m.amount,0);
+
+  const todos = load('todos').filter(t => (t.created||'').split('T')[0] === dateStr);
+
+  const [yy, mm, dd] = dateStr.split('-').map(Number);
+  const habits = load('habits');
+  const habitChecks = load(`habit_checks_${yy}_${mm-1}`, {});
+  const habitRows = habits.map(h => ({ name: h.name, done: !!(habitChecks[h.id] && habitChecks[h.id][dd]) }));
+  const habitsDoneCount = habitRows.filter(h => h.done).length;
+
+  let html = `<div class="card" style="margin-bottom:1rem"><div class="card-title" style="margin-bottom:0.75rem">${dateLabel}</div>`;
+
+  // Mood
+  html += `<div style="display:flex;align-items:center;gap:10px;padding:0.5rem 0;border-bottom:1px solid var(--border,#eee6da)">
+    <span style="font-size:1.4rem">${mood ? mood.mood : '—'}</span>
+    <div>
+      <div style="font-weight:500;font-size:0.88rem">${mood ? (MOOD_LABELS[mood.mood]||'') : 'Tidak ada catatan mood'}</div>
+      ${mood && mood.note ? `<div style="font-size:0.78rem;color:var(--text3)">${mood.note}</div>` : ''}
+    </div>
+  </div>`;
+
+  // Diary
+  html += `<div style="padding:0.6rem 0;border-bottom:1px solid var(--border,#eee6da)">
+    <div style="font-weight:500;font-size:0.88rem;margin-bottom:0.25rem">📖 Diary</div>
+    ${diary ? `<div style="font-size:0.85rem"><b>${diary.title}</b></div><div style="font-size:0.82rem;color:var(--text2);white-space:pre-wrap">${diary.body}</div>` : `<div style="font-size:0.82rem;color:var(--text3)">Tidak ada tulisan diary di tanggal ini.</div>`}
+  </div>`;
+
+  // Weight
+  html += `<div style="padding:0.6rem 0;border-bottom:1px solid var(--border,#eee6da)">
+    <div style="font-weight:500;font-size:0.88rem;margin-bottom:0.25rem">⚖️ Berat Badan</div>
+    <div style="font-size:0.82rem;color:${weight ? 'var(--text2)' : 'var(--text3)'}">${weight ? (weight.weight + ' kg' + (weight.note ? ' — ' + weight.note : '')) : 'Tidak ada catatan berat badan.'}</div>
+  </div>`;
+
+  // Money
+  html += `<div style="padding:0.6rem 0;border-bottom:1px solid var(--border,#eee6da)">
+    <div style="font-weight:500;font-size:0.88rem;margin-bottom:0.25rem">💰 Money Tracker</div>`;
+  if (money.length) {
+    html += `<div style="font-size:0.8rem;color:var(--text3);margin-bottom:0.3rem">Masuk: Rp ${income.toLocaleString('id')} • Keluar: Rp ${expense.toLocaleString('id')}</div>`;
+    html += money.map(m => `<div style="display:flex;justify-content:space-between;font-size:0.82rem;padding:2px 0">
+      <span>${m.desc} <span style="color:var(--text3)">(${m.category})</span></span>
+      <span style="color:${m.type==='in'?'var(--success)':'var(--danger)'}">${m.type==='in'?'+':'-'}Rp ${m.amount.toLocaleString('id')}</span>
+    </div>`).join('');
+  } else {
+    html += `<div style="font-size:0.82rem;color:var(--text3)">Tidak ada transaksi.</div>`;
+  }
+  html += `</div>`;
+
+  // Todos created that day
+  html += `<div style="padding:0.6rem 0;border-bottom:1px solid var(--border,#eee6da)">
+    <div style="font-weight:500;font-size:0.88rem;margin-bottom:0.25rem">📝 To Do (dibuat tanggal ini)</div>`;
+  if (todos.length) {
+    html += todos.map(t => `<div style="font-size:0.82rem;padding:2px 0;color:${t.done?'var(--text3)':'var(--text2)'};text-decoration:${t.done?'line-through':'none'}">${t.done?'✅':'⬜'} ${t.text}</div>`).join('');
+  } else {
+    html += `<div style="font-size:0.82rem;color:var(--text3)">Tidak ada to-do yang dibuat tanggal ini.</div>`;
+  }
+  html += `</div>`;
+
+  // Habits
+  html += `<div style="padding:0.6rem 0">
+    <div style="font-weight:500;font-size:0.88rem;margin-bottom:0.25rem">✅ Jadwal Harian (${habitsDoneCount}/${habitRows.length})</div>`;
+  if (habitRows.length) {
+    html += habitRows.map(h => `<div style="font-size:0.82rem;padding:2px 0;color:${h.done?'var(--text2)':'var(--text3)'}">${h.done?'✅':'⬜'} ${h.name}</div>`).join('');
+  } else {
+    html += `<div style="font-size:0.82rem;color:var(--text3)">Belum ada habit yang dibuat.</div>`;
+  }
+  html += `</div>`;
+
+  html += `</div>`;
+  content.innerHTML = html;
+}
+function renderRiwayatMonth() {
+  const month = parseInt(document.getElementById('riwayat-month-sel').value);
+  const year = parseInt(document.getElementById('riwayat-month-year-sel').value);
+  const content = document.getElementById('riwayat-content');
+  const monthKey = `${year}-${String(month+1).padStart(2,'0')}`;
+
+  const moods = load('moods').filter(m => m.date.startsWith(monthKey));
+  const diaries = load('diaries').filter(d => d.date.startsWith(monthKey));
+  const weights = load('weights').filter(w => w.date.startsWith(monthKey)).sort((a,b)=>new Date(a.date)-new Date(b.date));
+  const money = load('money').filter(m => m.date.startsWith(monthKey));
+  const income = money.filter(m=>m.type==='in').reduce((s,m)=>s+m.amount,0);
+  const expense = money.filter(m=>m.type==='out').reduce((s,m)=>s+m.amount,0);
+  const todos = load('todos').filter(t => (t.created||'').startsWith(monthKey));
+  const todosDone = todos.filter(t=>t.done).length;
+
+  const habits = load('habits');
+  const habitChecks = load(`habit_checks_${year}_${month}`, {});
+  const daysInMonth = new Date(year, month+1, 0).getDate();
+  let totalPossible = 0, totalDone = 0;
+  habits.forEach(h => {
+    for (let d = 1; d <= daysInMonth; d++) {
+      totalPossible++;
+      if (habitChecks[h.id] && habitChecks[h.id][d]) totalDone++;
+    }
+  });
+  const habitPct = totalPossible ? Math.round((totalDone/totalPossible)*100) : 0;
+
+  const moodCounts = {};
+  moods.forEach(m => { moodCounts[m.mood] = (moodCounts[m.mood]||0) + 1; });
+  const moodEntries = Object.entries(moodCounts).sort((a,b)=>b[1]-a[1]);
+
+  let weightChangeText = 'Tidak ada data';
+  if (weights.length >= 2) {
+    const diff = weights[weights.length-1].weight - weights[0].weight;
+    weightChangeText = `${diff > 0 ? '+' : ''}${diff.toFixed(1)} kg (${weights[0].weight}kg → ${weights[weights.length-1].weight}kg)`;
+  } else if (weights.length === 1) {
+    weightChangeText = `${weights[0].weight} kg (1 catatan)`;
+  }
+
+  let html = `<div class="card" style="margin-bottom:1rem">
+    <div class="card-title" style="margin-bottom:0.75rem">${MONTH_NAMES[month]} ${year}</div>
+    <div class="dash-quick-stats" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:1rem">
+      <div class="stat-box"><div class="stat-val" style="font-size:0.95rem">${habitPct}%</div><div class="stat-lbl">Habit Selesai</div></div>
+      <div class="stat-box"><div class="stat-val" style="font-size:0.95rem">${todosDone}/${todos.length}</div><div class="stat-lbl">To Do Selesai</div></div>
+      <div class="stat-box"><div class="stat-val" style="color:var(--success);font-size:0.95rem">Rp ${income.toLocaleString('id')}</div><div class="stat-lbl">Pemasukan</div></div>
+      <div class="stat-box"><div class="stat-val" style="color:var(--danger);font-size:0.95rem">Rp ${expense.toLocaleString('id')}</div><div class="stat-lbl">Pengeluaran</div></div>
+      <div class="stat-box"><div class="stat-val" style="font-size:0.95rem">${diaries.length}</div><div class="stat-lbl">Diary Ditulis</div></div>
+    </div>
+    <div style="padding:0.5rem 0;border-top:1px solid var(--border,#eee6da)">
+      <div style="font-weight:500;font-size:0.88rem;margin-bottom:0.3rem">⚖️ Perubahan Berat Badan</div>
+      <div style="font-size:0.82rem;color:var(--text2)">${weightChangeText}</div>
+    </div>
+    <div style="padding:0.5rem 0;border-top:1px solid var(--border,#eee6da)">
+      <div style="font-weight:500;font-size:0.88rem;margin-bottom:0.3rem">🌈 Sebaran Mood</div>
+      ${moodEntries.length ? `<div style="display:flex;flex-wrap:wrap;gap:8px">${moodEntries.map(([em,c]) => `<span style="font-size:0.82rem;background:var(--bg2);padding:3px 8px;border-radius:10px">${em} ${MOOD_LABELS[em]||''} ×${c}</span>`).join('')}</div>` : `<div style="font-size:0.82rem;color:var(--text3)">Belum ada catatan mood bulan ini.</div>`}
+    </div>
+  </div>`;
+  content.innerHTML = html;
+}
+function renderRiwayatYear() {
+  const year = parseInt(document.getElementById('riwayat-year-sel').value);
+  const content = document.getElementById('riwayat-content');
+  const yearKey = `${year}-`;
+
+  const diaries = load('diaries').filter(d => d.date.startsWith(yearKey));
+  const money = load('money').filter(m => m.date.startsWith(yearKey));
+  const income = money.filter(m=>m.type==='in').reduce((s,m)=>s+m.amount,0);
+  const expense = money.filter(m=>m.type==='out').reduce((s,m)=>s+m.amount,0);
+  const todos = load('todos').filter(t => (t.created||'').startsWith(yearKey));
+  const todosDone = todos.filter(t=>t.done).length;
+  const moods = load('moods').filter(m => m.date.startsWith(yearKey));
+  const weights = load('weights').filter(w => w.date.startsWith(yearKey)).sort((a,b)=>new Date(a.date)-new Date(b.date));
+
+  const habits = load('habits');
+  let totalPossible = 0, totalDone = 0;
+  for (let month = 0; month < 12; month++) {
+    const habitChecks = load(`habit_checks_${year}_${month}`, {});
+    const daysInMonth = new Date(year, month+1, 0).getDate();
+    habits.forEach(h => {
+      for (let d = 1; d <= daysInMonth; d++) {
+        totalPossible++;
+        if (habitChecks[h.id] && habitChecks[h.id][d]) totalDone++;
+      }
+    });
+  }
+  const habitPct = totalPossible ? Math.round((totalDone/totalPossible)*100) : 0;
+
+  const moodCounts = {};
+  moods.forEach(m => { moodCounts[m.mood] = (moodCounts[m.mood]||0) + 1; });
+  const moodEntries = Object.entries(moodCounts).sort((a,b)=>b[1]-a[1]);
+
+  let weightChangeText = 'Tidak ada data';
+  if (weights.length >= 2) {
+    const diff = weights[weights.length-1].weight - weights[0].weight;
+    weightChangeText = `${diff > 0 ? '+' : ''}${diff.toFixed(1)} kg sepanjang tahun (${weights[0].weight}kg → ${weights[weights.length-1].weight}kg)`;
+  } else if (weights.length === 1) {
+    weightChangeText = `${weights[0].weight} kg (1 catatan)`;
+  }
+
+  // money per month bar chart
+  const monthlyExpense = new Array(12).fill(0);
+  money.filter(m=>m.type==='out').forEach(m => { const mo = parseInt(m.date.split('-')[1])-1; monthlyExpense[mo] += m.amount; });
+
+  let html = `<div class="card" style="margin-bottom:1rem">
+    <div class="card-title" style="margin-bottom:0.75rem">Tahun ${year}</div>
+    <div class="dash-quick-stats" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:1rem">
+      <div class="stat-box"><div class="stat-val" style="font-size:0.95rem">${habitPct}%</div><div class="stat-lbl">Habit Selesai</div></div>
+      <div class="stat-box"><div class="stat-val" style="font-size:0.95rem">${todosDone}/${todos.length}</div><div class="stat-lbl">To Do Selesai</div></div>
+      <div class="stat-box"><div class="stat-val" style="color:var(--success);font-size:0.95rem">Rp ${income.toLocaleString('id')}</div><div class="stat-lbl">Pemasukan</div></div>
+      <div class="stat-box"><div class="stat-val" style="color:var(--danger);font-size:0.95rem">Rp ${expense.toLocaleString('id')}</div><div class="stat-lbl">Pengeluaran</div></div>
+      <div class="stat-box"><div class="stat-val" style="font-size:0.95rem">${diaries.length}</div><div class="stat-lbl">Diary Ditulis</div></div>
+    </div>
+    <div style="padding:0.5rem 0;border-top:1px solid var(--border,#eee6da)">
+      <div style="font-weight:500;font-size:0.88rem;margin-bottom:0.3rem">⚖️ Perubahan Berat Badan</div>
+      <div style="font-size:0.82rem;color:var(--text2)">${weightChangeText}</div>
+    </div>
+    <div style="padding:0.5rem 0;border-top:1px solid var(--border,#eee6da)">
+      <div style="font-weight:500;font-size:0.88rem;margin-bottom:0.3rem">🌈 Sebaran Mood</div>
+      ${moodEntries.length ? `<div style="display:flex;flex-wrap:wrap;gap:8px">${moodEntries.map(([em,c]) => `<span style="font-size:0.82rem;background:var(--bg2);padding:3px 8px;border-radius:10px">${em} ${MOOD_LABELS[em]||''} ×${c}</span>`).join('')}</div>` : `<div style="font-size:0.82rem;color:var(--text3)">Belum ada catatan mood tahun ini.</div>`}
+    </div>
+    <div style="padding:0.5rem 0;border-top:1px solid var(--border,#eee6da)">
+      <div style="font-weight:500;font-size:0.88rem;margin-bottom:0.3rem">💰 Pengeluaran per Bulan</div>
+      <canvas id="riwayat-year-chart" style="width:100%;height:140px"></canvas>
+    </div>
+  </div>`;
+  content.innerHTML = html;
+  const canvas = document.getElementById('riwayat-year-chart');
+  if (canvas) drawBarChart(canvas.getContext('2d'), MONTH_NAMES.map(m=>m.slice(0,3)), monthlyExpense, '#c4784a');
 }
 </script>
 </body>
