@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>My Daily Planner — Ami</title>
 <link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=DM+Sans:wght@300;400;500;600&family=Caveat:wght@500;600;700&display=swap" rel="stylesheet">
+<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore-compat.js"></script>
 <style>
 :root {
   --bg: #f5efe1;
@@ -466,6 +468,11 @@ canvas { max-width: 100%; }
 </defs>
 </svg>
 
+<!-- LOADING -->
+<div id="loading-screen" style="position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:#f5efe1;font-family:'DM Sans',sans-serif;color:#7d6a55;">
+  Memuat data...
+</div>
+
 <!-- APP -->
 <div id="app" style="display:block;">
   <div class="mobile-overlay" id="mobile-overlay" onclick="closeSidebar()"></div>
@@ -863,14 +870,64 @@ let selectedMoodValue = null;
 let booksFilter = 'all';
 let wishFilter = 'all';
 
-function key(k) { return `planner_${currentUser}_${k}`; }
-function load(k, def=[]) { try { const v = localStorage.getItem(key(k)); return v ? JSON.parse(v) : def; } catch { return def; } }
-function save(k, v) { localStorage.setItem(key(k), JSON.stringify(v)); }
+// ====== FIREBASE CONFIG ======
+// GANTI nilai di bawah ini dengan config project Firebase Ami sendiri
+// (Firebase Console -> Project settings -> General -> Your apps -> SDK setup and configuration)
+const firebaseConfig = {
+  apiKey: "AIzaSyDmkAUIuEEHvIccILgTuQg5Z2D1LzapDic",
+  authDomain: "planner-20960.firebaseapp.com",
+  projectId: "planner-20960",
+  storageBucket: "planner-20960.firebasestorage.app",
+  messagingSenderId: "101805860001",
+  appId: "1:101805860001:web:50caba0cc622800c263ce0"
+};
+firebase.initializeApp(firebaseConfig);
+const db = firebase.firestore();
+const plannerDocRef = db.collection('planner').doc(currentUser);
 
-// Masuk langsung tanpa login
-window.addEventListener('DOMContentLoaded', () => {
+// Cache lokal — semua load()/save() di seluruh file baca/tulis dari sini,
+// supaya kodenya tetap sinkron (synchronous) seperti sebelumnya.
+let dataCache = {};
+let cacheReady = false;
+
+function key(k) { return `planner_${currentUser}_${k}`; }
+function load(k, def=[]) {
+  const v = dataCache[k];
+  return v !== undefined ? v : def;
+}
+function save(k, v) {
+  dataCache[k] = v;
+  plannerDocRef.set({ [k]: v }, { merge: true }).catch(err => {
+    console.error('Gagal menyimpan ke server:', err);
+    alert('Gagal menyimpan data ke server. Periksa koneksi internet Ami.');
+  });
+}
+
+// Ambil data awal dari Firestore, baru render app setelah data siap.
+// Setelah itu, dengarkan perubahan real-time dari device lain.
+plannerDocRef.get().then(doc => {
+  dataCache = doc.exists ? (doc.data() || {}) : {};
+  cacheReady = true;
   initAll();
+  listenForRemoteChanges();
+  const loadingEl = document.getElementById('loading-screen');
+  if (loadingEl) loadingEl.remove();
+}).catch(err => {
+  console.error('Gagal memuat data dari server:', err);
+  document.body.innerHTML = '<div style="padding:40px;font-family:sans-serif;text-align:center;">Gagal terhubung ke server. Periksa koneksi internet, lalu muat ulang halaman.</div>';
 });
+
+function listenForRemoteChanges() {
+  plannerDocRef.onSnapshot(doc => {
+    // Abaikan snapshot dari tulisan lokal sendiri (sudah dirender duluan di save()).
+    if (doc.metadata.hasPendingWrites) return;
+    dataCache = doc.exists ? (doc.data() || {}) : {};
+    // Render ulang halaman yang sedang aktif supaya perubahan dari device lain langsung tampak.
+    const current = pageHistory[pageHistory.length - 1] || 'dashboard';
+    const navEl = document.querySelector('.nav-item[data-page="' + current + '"]');
+    goPage(current, navEl);
+  });
+}
 function toggleSidebar() {
   document.getElementById('sidebar').classList.toggle('open');
   document.getElementById('mobile-overlay').classList.toggle('open');
@@ -1414,9 +1471,9 @@ function saveTodo() {
 }
 function resetRecurringTodos() {
   const today = new Date().toISOString().split('T')[0];
-  const lastReset = localStorage.getItem(key('recurring_reset_date'));
+  const lastReset = load('recurring_reset_date', null);
   if (lastReset === today) return;
-  localStorage.setItem(key('recurring_reset_date'), today);
+  save('recurring_reset_date', today);
   const todos = load('todos');
   let changed = false;
   todos.forEach(t => { if (t.recurring && t.done) { t.done = false; changed = true; } });
